@@ -41,6 +41,18 @@ const { login, password } = JSON.parse(
     await p.getByText("Saved", { exact: true }).click();
     await p.locator("article h2").first().click();
     await p.waitForSelector(".comment");
+    const discussions = requests.filter((r) =>
+      /^\/forum\/api\/discussions\/\d+$/.test(new URL(r.url()).pathname),
+    );
+    assert.equal(discussions.length, 1);
+    assert.equal(
+      new URL(discussions[0].url()).searchParams.get("include"),
+      "posts",
+    );
+    assert.ok(
+      !requests.some((r) => new URL(r.url()).pathname.startsWith("/forum/t/")),
+    );
+    console.log("Discussion and posts in one JSON:API request");
     await p.locator("header .primary").click();
     await p.locator("[autocomplete=username]").fill(login);
     await p.locator("[type=password]").fill(password);
