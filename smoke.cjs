@@ -117,7 +117,7 @@ const { login, password } = JSON.parse(
     const writes = requests.filter(
       (r) =>
         r.method() !== "GET" &&
-        new URL(r.url()).pathname.startsWith("/forum/api/"),
+        /^\/forum\/api\/discussion/.test(new URL(r.url()).pathname),
     );
     assert.deepEqual(
       writes.map(
@@ -171,7 +171,20 @@ const { login, password } = JSON.parse(
         ),
       ),
     );
-    console.log("Versioned bootstrap, CSRF and logout passed");
+    const endpoints = requests
+      .filter((r) => new URL(r.url()).pathname.startsWith("/forum/"))
+      .map((r) => r.method() + " " + new URL(r.url()).pathname);
+    for (const endpoint of [
+      "POST /forum/api/sessions",
+      "DELETE /forum/api/sessions/current",
+      "POST /forum/api/event-polls",
+    ])
+      assert.ok(endpoints.includes(endpoint), endpoint);
+    assert.deepEqual(
+      endpoints.filter((path) => !path.includes(" /forum/api/")),
+      [],
+    );
+    console.log("Every Relay forum request used JSON:API");
   } finally {
     await b.close();
   }

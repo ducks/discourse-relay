@@ -26,7 +26,7 @@
   import { createClient } from "../client.js";
   import "../theme.css";
   const forum = createClient(new URL("/forum/", location.href), {
-    versionedSession: true,
+    versionedEvents: true,
   });
   const original = import.meta.env.VITE_ORIGINAL || "http://localhost:3063";
   const icons = {
@@ -54,6 +54,9 @@
     modal = "",
     login = "",
     password = "",
+    challenge,
+    code = "",
+    method = 1,
     body = "",
     title = "",
     dest,
@@ -329,15 +332,34 @@
   function close() {
     modal = "";
     password = "";
+    challenge = undefined;
+    code = "";
     error = "";
   }
   async function auth() {
-    if (user)
-      await forum.request(
-        "session/" + encodeURIComponent(user.username),
-        "DELETE",
-      );
-    else await forum.request("session", "POST", { login, password });
+    if (user) {
+      await forum.request("api/sessions/current", "DELETE");
+    } else {
+      const attributes = { login, password };
+      if (challenge)
+        Object.assign(attributes, {
+          secondFactorMethod: method,
+          secondFactorToken: code,
+        });
+      try {
+        await forum.request("api/sessions", "POST", {
+          data: { type: "sessions", attributes },
+        });
+      } catch (e) {
+        const meta = e.body?.errors?.[0]?.meta;
+        if (!meta?.secondFactorRequired) throw e;
+        code = "";
+        if (challenge) throw e;
+        challenge = meta;
+        method = meta.totpEnabled ? 1 : 2;
+        return;
+      }
+    }
     location.reload();
   }
   function submitPost(type, attributes, started) {
@@ -640,13 +662,28 @@
         >
       {:else if modal === "login"}
         <h2>{user ? "Signed in as " + user.username : "Log in to Relay"}</h2>
-        {#if !user && !localLoginEnabled}
+        {#if !user && (!localLoginEnabled || (challenge && !challenge.totpEnabled && !challenge.backupEnabled))}
           <a class="primary" href={original + "/login"}
             >Log in through Discourse</a
           >
         {:else}
           <form on:submit|preventDefault={() => run(auth)}>
-            {#if !user}
+            {#if challenge}
+              <select aria-label="Verification method" bind:value={method}>
+                {#if challenge.totpEnabled}<option value={1}
+                    >Authenticator code</option
+                  >{/if}
+                {#if challenge.backupEnabled}<option value={2}
+                    >Backup code</option
+                  >{/if}
+              </select>
+              <input
+                required
+                placeholder="Verification code"
+                autocomplete="one-time-code"
+                bind:value={code}
+              />
+            {:else if !user}
               <input
                 required
                 placeholder="Username or email"
