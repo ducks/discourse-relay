@@ -18,11 +18,11 @@ Use Node 22.20 or later, run `npm ci`, then `npm run dev`. Vite proxies `/forum/
 
 ## Scope
 
-- Relay uses the versioned JSON:API routes from `feature/json-api-session` for startup, CSRF, the feed, discussion reads, topic creation, replies, likes and unlikes. **Show more** pages through the feed. **More comments** loads the next page of regular posts.
-- `GET /api/sessions/current` provides the viewer, visible categories and live channel positions. Guests on private forums see a login prompt. Discourse handles login and logout through its existing session routes. Live updates use MessageBus.
+- Relay uses the versioned JSON:API routes from `feature/json-api-auth-events` for all forum requests. **Show more** pages through the feed. **More comments** loads the next page of regular posts.
+- `GET /api/sessions/current` provides the viewer, visible categories and live channel positions. Guests on private forums see a login prompt. Relay uses `POST /api/sessions` and `DELETE /api/sessions/current` for cookie sessions. It polls `POST /api/event-polls` every three seconds for retained MessageBus events.
 - Categories supply communities. Search, Hot, New and Top operate on loaded pages. Hot weighs likes and activity against age. Replies to comments are indented one level.
 - Up arrows toggle Discourse likes. Saves use local storage. The mountain illustration is local artwork for matching Outdoors titles. Discussion text and counts come from Rails.
-- Password login, posting and replies use the current session and normal forum permissions. This demo has no registration or MFA screen.
+- Password login supports authenticator and backup codes. Use the forum for registration, SSO and security keys.
 - The sample accounts and topics were created only in the disposable local database. No fixtures run on startup.
 
 ## Browser test
