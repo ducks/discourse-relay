@@ -1,6 +1,6 @@
-# Relay
+# discourse-relay
 
-A Reddit-style SvelteKit client for the Discourse headless branch. The app uses a copy of `public/headless/client.js` from that branch. No admin token or separate database is needed.
+Relay is an experimental SvelteKit frontend for the Discourse headless branch. It requires the versioned session, discussion and event endpoints from that branch. The app uses a copy of `public/headless/client.js` from that branch. No admin token or separate database is needed.
 
 ## Demo
 
