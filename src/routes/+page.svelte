@@ -25,7 +25,9 @@
   import Range from "../Range.svelte";
   import { createClient } from "../client.js";
   import "../theme.css";
-  const forum = createClient(new URL("/forum/", location.href));
+  const forum = createClient(new URL("/forum/", location.href), {
+    versionedSession: true,
+  });
   const original = import.meta.env.VITE_ORIGINAL || "http://localhost:3063";
   const icons = {
     Outdoors: Mountain,
@@ -34,6 +36,8 @@
     Design: Palette,
   };
   let user,
+    loginRequired = false,
+    localLoginEnabled = false,
     categories = [],
     items = [],
     current,
@@ -173,11 +177,22 @@
     stop = forum.subscribe(
       async ({ data }) => {
         if (version !== epoch) return;
-        user = data.currentUser;
-        categories = [...data.site.categories].sort(
+        const session = data.attributes;
+        user = session.currentUser;
+        localLoginEnabled = session.localLoginEnabled;
+        loginRequired = session.loginRequired && !user;
+        if (loginRequired) {
+          items = [];
+          categories = [];
+          current = null;
+          ready = true;
+          live = false;
+          return;
+        }
+        categories = [...session.categories].sort(
           (a, b) =>
             Number(!!icons[b.name]) - Number(!!icons[a.name]) ||
-            b.topic_count - a.topic_count,
+            b.topicCount - a.topicCount,
         );
         const result = await refresh(id, version);
         if (version === epoch) {
@@ -302,14 +317,14 @@
       busy = false;
     }
   }
+  $: postingCategories = categories.filter((c) => c.canCreateTopic);
   function open(name) {
     menu = false;
     error = "";
     modal = name;
     dest =
-      category ||
-      categories.find((c) => c.permission === 1)?.id ||
-      categories[0]?.id;
+      postingCategories.find((c) => c.id === category)?.id ??
+      postingCategories[0]?.id;
   }
   function close() {
     modal = "";
@@ -410,7 +425,10 @@
         }}
       /></label
     >
-    <button class="create" on:click={() => open(user ? "create" : "login")}
+    <button
+      class="create"
+      disabled={user && !postingCategories.length}
+      on:click={() => open(user ? "create" : "login")}
       ><Plus size={19} /><span>Create</span></button
     >
     <button class="primary" on:click={() => open("login")}
@@ -443,7 +461,12 @@
     >
   </nav>
   <main>
-    {#if current}<button class="back" on:click={() => feed(category, savedOnly)}
+    {#if loginRequired}
+      <h1>Log in to view discussions</h1>
+      <button class="primary" on:click={() => open("login")}>Log in</button>
+    {:else if current}<button
+        class="back"
+        on:click={() => feed(category, savedOnly)}
         ><ArrowLeft /> Back to feed</button
       >
     {:else}
@@ -460,8 +483,8 @@
       </div>
     {/if}
     {#if error && !modal}<p class="error">{error}</p>{/if}
-    {#if !ready}<p>Loading discussions…</p>
-    {:else}
+    {#if !ready && !error}<p>Loading discussions…</p>
+    {:else if ready && !loginRequired}
       {#each threads as topic (topic.id)}
         {@const c = cat(topic.categoryId)}
 
@@ -586,7 +609,7 @@
           >
           <div>
             {c.name}<small
-              >{c.topic_count} {c.topic_count === 1 ? "topic" : "topics"}</small
+              >{c.topicCount} {c.topicCount === 1 ? "topic" : "topics"}</small
             >
           </div>
           <ChevronRight size={16} /></button
@@ -617,32 +640,37 @@
         >
       {:else if modal === "login"}
         <h2>{user ? "Signed in as " + user.username : "Log in to Relay"}</h2>
-        <form on:submit|preventDefault={() => run(auth)}>
-          {#if !user}
-            <input
-              required
-              placeholder="Username or email"
-              autocomplete="username"
-              bind:value={login}
-            />
-            <input
-              required
-              placeholder="Password"
-              type="password"
-              autocomplete="current-password"
-              bind:value={password}
-            />
-          {/if}
-          <button class="primary" disabled={busy}
-            >{user ? "Log out" : "Log in"}</button
+        {#if !user && !localLoginEnabled}
+          <a class="primary" href={original + "/login"}
+            >Log in through Discourse</a
           >
-        </form>
+        {:else}
+          <form on:submit|preventDefault={() => run(auth)}>
+            {#if !user}
+              <input
+                required
+                placeholder="Username or email"
+                autocomplete="username"
+                bind:value={login}
+              />
+              <input
+                required
+                placeholder="Password"
+                type="password"
+                autocomplete="current-password"
+                bind:value={password}
+              />
+            {/if}
+            <button class="primary" disabled={busy}
+              >{user ? "Log out" : "Log in"}</button
+            >
+          </form>
+        {/if}
       {:else}
         <h2>Create a post</h2>
         <form on:submit|preventDefault={() => run(publish)}>
           <select bind:value={dest}
-            >{#each categories.filter((c) => c.permission === 1) as c}<option
-                value={c.id}>{c.name}</option
+            >{#each postingCategories as c}<option value={c.id}>{c.name}</option
               >{/each}</select
           >
           <input required placeholder="Title" bind:value={title} /><textarea
