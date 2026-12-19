@@ -53,6 +53,8 @@
     body = "",
     title = "",
     dest,
+    topicStarted,
+    replyStarted,
     replyTo,
     comment = "",
     notice = "",
@@ -163,6 +165,7 @@
     ready = false;
     current = null;
     comment = "";
+    replyStarted = undefined;
     replyTo = null;
     error = "";
     menu = false;
@@ -322,39 +325,53 @@
     else await forum.request("session", "POST", { login, password });
     location.reload();
   }
-  async function publish() {
-    const result = await forum.request("posts", "POST", {
-      title,
-      raw: body,
-      category: dest,
+  function submitPost(type, attributes, started) {
+    const typingDurationMsecs =
+      started === undefined ? 0 : Math.round(performance.now() - started);
+    return forum.request("api/" + type, "POST", {
+      data: { type, attributes: { ...attributes, typingDurationMsecs } },
     });
+  }
+  async function publish() {
+    const result = await submitPost(
+      "discussions",
+      { title, raw: body, categoryId: dest },
+      topicStarted,
+    );
+    topicStarted = undefined;
     close();
     title = body = "";
-    if (result.action === "enqueued")
+    if (result.meta?.action === "enqueued")
       return flash("Pending moderator approval");
-    location.hash = thread(result.topic_id);
+    if (!result.data) return flash("Submission received");
+    location.hash = thread(result.data.id);
   }
   async function reply() {
     const id = current.id;
-    const result = await forum.request("posts", "POST", {
-      topic_id: id,
-      raw: comment,
-      reply_to_post_number: replyTo?.postNumber,
-    });
+    const result = await submitPost(
+      "discussion-posts",
+      {
+        topicId: id,
+        raw: comment,
+        replyToPostNumber: replyTo?.postNumber,
+      },
+      replyStarted,
+    );
     if (id !== current?.id) return;
+    replyStarted = undefined;
     comment = "";
     replyTo = null;
-    if (result.action === "enqueued")
+    if (result.meta?.action === "enqueued")
       return flash("Pending moderator approval");
+    if (!result.data) return flash("Submission received");
     await refresh(id);
   }
   async function like(postId, acted) {
     if (!user) return open("login");
 
     await forum.request(
-      "post_actions" + (acted ? "/" + postId : ""),
+      "api/discussion-posts/" + postId + "/like",
       acted ? "DELETE" : "POST",
-      { id: postId, post_action_type_id: 2 },
     );
     await refresh(current?.id);
   }
@@ -513,6 +530,7 @@
                   id="comment"
                   placeholder="Join the conversation"
                   bind:value={comment}
+                  on:input={() => (replyStarted ??= performance.now())}
                   required
                 ></textarea>
                 <button class="primary" disabled={busy}>Comment</button>
@@ -631,6 +649,7 @@
             required
             placeholder="What’s on your mind?"
             bind:value={body}
+            on:input={() => (topicStarted ??= performance.now())}
           ></textarea>
           <button class="primary" disabled={busy}>Post</button>
         </form>
