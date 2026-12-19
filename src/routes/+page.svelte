@@ -66,26 +66,41 @@
       feedPath + (url ? new URL(url, location.href).search : ""),
     );
   }
-  function cards(document) {
-    return document.data.map(({ id, attributes }) => ({
-      id: Number(id),
-      ...attributes,
-    }));
+  function unpack({ id, attributes }) {
+    return { id: Number(id), ...attributes };
+  }
+  async function loadReplies(view) {
+    // Relationship cursors also apply to the related post collection.
+    const query = new URL(view.next, location.href).search;
+    const page = await forum.request(
+      "api/discussions/" + view.id + "/posts" + query,
+    );
+    const known = new Set(view.posts.map((post) => post.id));
+    return {
+      ...view,
+      posts: [
+        ...view.posts,
+        ...page.data.map(unpack).filter((post) => !known.has(post.id)),
+      ],
+      next: page.links?.next,
+      pages: view.pages + 1,
+    };
+  }
+  async function moreReplies() {
+    const view = current;
+    const updated = await loadReplies(view);
+    if (current === view) current = updated;
   }
   function threadCard(view) {
-    const first = view.post_stream.posts[0];
+    const first = view.posts[0];
     return {
-      id: view.id,
-      title: view.title,
-      categoryId: view.category_id,
-      postsCount: view.posts_count,
+      ...view,
       firstPostId: first.id,
-      authorId: first.user_id,
+      authorId: first.userId,
       username: first.username,
-      createdAt: first.created_at,
       excerpt: text(first.cooked),
-      opLiked: vote(first)?.acted,
-      opLikeCount: vote(first)?.count,
+      opLiked: first.liked,
+      opLikeCount: first.likeCount,
     };
   }
   async function more() {
@@ -95,7 +110,10 @@
       const page = await fetchPage(url);
       if (nextPage !== url || version !== epoch) return;
       const known = new Set(items.map((item) => item.id));
-      items = [...items, ...cards(page).filter((item) => !known.has(item.id))];
+      items = [
+        ...items,
+        ...page.data.map(unpack).filter((item) => !known.has(item.id)),
+      ];
       nextPage = page.links?.next;
       loadedPages++;
     }
@@ -125,7 +143,6 @@
       color: "788395",
     };
   const thread = (id) => "#topic/" + id;
-  const vote = (p) => p.actions_summary?.find((a) => a.id === 2);
   function flash(msg) {
     notice = msg;
     clearTimeout(timer);
@@ -188,10 +205,27 @@
   }
   async function refresh(id, version = epoch) {
     if (id) {
-      const view = await forum.request("t/" + id);
+      const document = await forum.request(
+        "api/discussions/" + id + "?include=posts",
+      );
       if (version !== epoch) return;
+      const posts = document.included
+        .map(unpack)
+        .sort((a, b) => a.postNumber - b.postNumber);
+      if (posts[0]?.postNumber !== 1)
+        throw new Error("The opening post is unavailable.");
+      let view = {
+        ...unpack(document.data),
+        posts,
+        next: document.data.relationships.posts.links.next,
+        pages: 1,
+      };
+      while (view.next && view.pages < current?.pages) {
+        view = await loadReplies(view);
+        if (version !== epoch) return;
+      }
       current = view;
-      return { ["/topic/" + id]: view.message_bus_last_id };
+      return { ["/topic/" + id]: document.meta.messageBusLastId };
     }
     // Replay loaded cursors so live events and votes preserve the expanded feed.
     const refreshed = new Map();
@@ -200,7 +234,7 @@
     do {
       const page = await fetchPage(cursor);
       if (version !== epoch) return;
-      for (const card of cards(page)) refreshed.set(card.id, card);
+      for (const card of page.data.map(unpack)) refreshed.set(card.id, card);
       cursor = page.links?.next;
       count++;
     } while (cursor && count < loadedPages);
@@ -305,7 +339,7 @@
     const result = await forum.request("posts", "POST", {
       topic_id: id,
       raw: comment,
-      reply_to_post_number: replyTo?.post_number,
+      reply_to_post_number: replyTo?.postNumber,
     });
     if (id !== current?.id) return;
     comment = "";
@@ -468,7 +502,7 @@
         </article>
         {#if current}
           <section>
-            {#if user && current.details.can_create_post}
+            {#if user && current.canReply}
               <form on:submit|preventDefault={() => run(reply)}>
                 {#if replyTo}<button
                     type="button"
@@ -487,18 +521,18 @@
                 class="primary"
                 on:click={() => open("login")}>Log in to comment</button
               >{/if}
-            {#each current.post_stream.posts.slice(1) as post}
-              <div class="comment" class:child={post.reply_to_post_number > 1}>
-                <b>u/{post.username}</b> · {age(post.created_at)}
+            {#each current.posts.slice(1) as post}
+              <div class="comment" class:child={post.replyToPostNumber > 1}>
+                <b>u/{post.username}</b> · {age(post.createdAt)}
                 <p>{text(post.cooked)}</p>
                 <div class="row">
                   <button
-                    class:liked={vote(post)?.acted}
-                    disabled={user?.id === post.user_id}
-                    on:click={() => run(() => like(post.id, vote(post)?.acted))}
-                    ><ArrowBigUp size={18} />{vote(post)?.count || 0}</button
+                    class:liked={post.liked}
+                    disabled={user?.id === post.userId}
+                    on:click={() => run(() => like(post.id, post.liked))}
+                    ><ArrowBigUp size={18} />{post.likeCount || 0}</button
                   >
-                  {#if current.details.can_create_post}<button
+                  {#if current.canReply}<button
                       on:click={() => {
                         replyTo = post;
                         document.querySelector("#comment")?.focus();
@@ -507,6 +541,10 @@
                 </div>
               </div>
             {/each}
+            {#if current.next}<button
+                disabled={busy}
+                on:click={() => run(moreReplies)}>More comments</button
+              >{/if}
           </section>
         {/if}
       {:else}<section>
