@@ -11,7 +11,7 @@ const { login, password } = JSON.parse(
     p.setDefaultTimeout(15000);
     p.on("pageerror", (e) => console.error(e.message));
     p.on("response", (r) => {
-      if (r.status() >= 400 && r.url().endsWith("/posts.json"))
+      if (r.status() >= 400 && r.url().includes("/forum/api/"))
         r.json().then((body) => console.error(body.errors));
       if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
     });
@@ -108,6 +108,37 @@ const { login, password } = JSON.parse(
     await p.getByRole("button", { name: "Comment", exact: true }).click();
     await watch.getByText(message, { exact: true }).waitFor({ timeout: 30000 });
     console.log("Comment received in another session");
+    const writes = requests.filter(
+      (r) =>
+        r.method() !== "GET" &&
+        new URL(r.url()).pathname.startsWith("/forum/api/"),
+    );
+    assert.deepEqual(
+      writes.map(
+        (r) =>
+          r.method() +
+          " " +
+          new URL(r.url()).pathname.replace(/\/\d+\/like$/, "/:id/like"),
+      ),
+      [
+        "POST /forum/api/discussions",
+        "POST /forum/api/discussion-posts/:id/like",
+        "DELETE /forum/api/discussion-posts/:id/like",
+        "POST /forum/api/discussion-posts",
+      ],
+    );
+    for (const r of writes) {
+      assert.equal(r.headers()["api-version"], "2026-08-31");
+      assert.ok(r.headers()["x-csrf-token"]);
+    }
+    assert.ok(
+      !requests.some((r) =>
+        /^\/forum\/(posts|post_actions)(\/|\.json)/.test(
+          new URL(r.url()).pathname,
+        ),
+      ),
+    );
+    console.log("All four discussion writes used JSON:API and CSRF");
     await p.getByText("Behind the feed").click();
     const opening = p.waitForEvent("popup");
     await p.locator("dialog a").click();

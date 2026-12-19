@@ -18,7 +18,7 @@ Use Node 22.20 or later, run `npm ci`, then `npm run dev`. Vite proxies `/forum/
 
 ## Scope
 
-- Relay requires `GET /api/topic-summaries` and `GET /api/discussions/:id?include=posts` from the discussion API branch. **Show more** pages through the feed. **More comments** loads the next page of regular posts. Session and write requests use the existing JSON routes.
+- Relay uses the versioned JSON:API routes from `feature/json-api-writes` for the feed, discussion reads, topic creation, replies, likes and unlikes. **Show more** pages through the feed. **More comments** loads the next page of regular posts. Bootstrap, session and CSRF requests use the existing JSON routes.
 - Categories supply communities. Search, Hot, New and Top operate on loaded pages. Hot weighs likes and activity against age. Replies to comments are indented one level.
 - Up arrows toggle Discourse likes. Saves use local storage. The mountain illustration is local artwork for matching Outdoors titles. Discussion text and counts come from Rails.
 - Password login, posting and replies use the current session and normal forum permissions. This demo has no registration or MFA screen.
