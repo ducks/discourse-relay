@@ -21,6 +21,12 @@ const { login, password } = JSON.parse(
     p.on("request", (r) => requests.push(r));
     await p.goto(home);
     await p.locator("article").nth(5).waitFor();
+    const sessions = () =>
+      requests.filter(
+        (r) => new URL(r.url()).pathname === "/forum/api/sessions/current",
+      );
+    assert.equal(sessions().length, 1);
+    assert.equal(sessions()[0].headers()["api-version"], "2026-08-31");
     const feed = requests.filter(
       (r) => new URL(r.url()).pathname === "/forum/api/topic-summaries",
     );
@@ -152,7 +158,20 @@ const { login, password } = JSON.parse(
     await p.locator("header .primary").click();
     await p.getByText("Log out", { exact: true }).click();
     await p.getByText("Log in to comment").waitFor();
-    console.log("Logout passed");
+    assert.ok(
+      sessions().some(
+        (r) =>
+          new URL(r.url()).searchParams.get("fields[sessions]") === "csrfToken",
+      ),
+    );
+    assert.ok(
+      !requests.some((r) =>
+        ["/forum/site/bootstrap.json", "/forum/session/csrf.json"].includes(
+          new URL(r.url()).pathname,
+        ),
+      ),
+    );
+    console.log("Versioned bootstrap, CSRF and logout passed");
   } finally {
     await b.close();
   }
